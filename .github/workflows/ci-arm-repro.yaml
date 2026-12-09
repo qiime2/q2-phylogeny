@@ -18,21 +18,34 @@ env:
   # (PR #1917 qiime2-arm trial; artifact expires 2027-02-24)
   TRIAL_REPO: qiime2/distributions
   TRIAL_RUN_ID: '45812395020'
+  # bump to force the cached test env to be rebuilt
+  ENV_CACHE_VERSION: 'v1'
 
 jobs:
   test:
     runs-on: macos-15
     env:
-      plugin_path: ./repo
-      channel_path: ./trial-channel
-      env_prefix: ./test-env
+      plugin_path: repo
+      channel_path: trial-channel
+      # cached as-is: conda envs hard-code their absolute prefix, which is
+      # the same on every run ($GITHUB_WORKSPACE/test-env)
+      env_prefix: test-env
       CONDA_SUBDIR: osx-arm64
     steps:
       - uses: actions/checkout@v4
         with:
           path: ${{ env.plugin_path }}
 
+      - name: 'Restore cached test environment'
+        id: env-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.env_prefix }}
+          key: arm-repro-env-${{ runner.os }}-${{ runner.arch }}-${{ env.TRIAL_RUN_ID }}-${{ env.ENV_CACHE_VERSION }}
+
+      # ---- cache miss only: build the env from the trial channel ----------
       - name: 'Download trial channel'
+        if: steps.env-cache.outputs.cache-hit != 'true'
         uses: actions/download-artifact@v4
         with:
           name: '(Conda Channel) Rebuilt packages'
@@ -42,15 +55,18 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: 'Check channel contents'
+        if: steps.env-cache.outputs.cache-hit != 'true'
         run: |
           ls ${{ env.channel_path }}
           ls ${{ env.channel_path }}/osx-arm64 | grep -E '^(rachis-qiime2-arm|q2-phylogeny)-'
 
       - uses: qiime2/action-library-packaging/environment@beta
+        if: steps.env-cache.outputs.cache-hit != 'true'
         name: 'Set up conda'
         id: setup-conda
 
       - name: 'Create test environment from trial channel'
+        if: steps.env-cache.outputs.cache-hit != 'true'
         run: |
           ${{ steps.setup-conda.outputs.conda-activate }}
           conda create -y -p '${{ env.env_prefix }}' \
@@ -58,10 +74,20 @@ jobs:
             -c conda-forge -c bioconda --override-channels \
             rachis-qiime2-arm
 
+      # saved before `make dev`, so the cache never holds an editable install
+      - name: 'Save test environment to cache'
+        if: steps.env-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.env_prefix }}
+          key: ${{ steps.env-cache.outputs.cache-primary-key }}
+
+      # ---- every run --------------------------------------------------------
       - name: 'Install this branch of q2-phylogeny via make dev'
         run: |
-          ${{ steps.setup-conda.outputs.conda-activate }}
-          conda activate '${{ env.env_prefix }}'
+          source "$CONDA/etc/profile.d/conda.sh"
+          conda activate "${GITHUB_WORKSPACE}/${{ env.env_prefix }}"
+          echo "test env cache hit: ${{ steps.env-cache.outputs.cache-hit }}"
           cd '${{ env.plugin_path }}'
           make dev
           conda list -p "$CONDA_PREFIX" \
@@ -70,7 +96,7 @@ jobs:
 
       - name: 'Run q2-phylogeny tests'
         run: |
-          ${{ steps.setup-conda.outputs.conda-activate }}
-          conda activate '${{ env.env_prefix }}'
+          source "$CONDA/etc/profile.d/conda.sh"
+          conda activate "${GITHUB_WORKSPACE}/${{ env.env_prefix }}"
           mkdir -p ./pytest-cwd && cd ./pytest-cwd
           py.test --pyargs q2_phylogeny -v -rfE
