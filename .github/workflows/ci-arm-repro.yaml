@@ -82,6 +82,19 @@ jobs:
           path: ${{ env.env_prefix }}
           key: ${{ steps.env-cache.outputs.cache-primary-key }}
 
+      # On a cache hit the ALP setup step above is skipped, and the macOS arm64
+      # runner ships no conda of its own, so $CONDA would be empty. Install
+      # just miniforge (same action and version ALP's create-env uses) so the
+      # cached env can be activated.
+      - name: 'Install miniforge (cache hit only)'
+        if: steps.env-cache.outputs.cache-hit == 'true'
+        uses: qiime2-cutlery/setup-miniconda@v3
+        with:
+          activate-environment: ''
+          architecture: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+          auto-activate-base: true
+          miniforge-version: '24.3.0-0'
+
       # ---- every run --------------------------------------------------------
       - name: 'Install this branch of q2-phylogeny via make dev'
         run: |
