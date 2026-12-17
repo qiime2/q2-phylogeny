@@ -72,7 +72,10 @@ class FastTreeTests(TestPluginBase):
 # The capfd arg below is a built-in pytest fixture that allows for
 # captured stderr from all subprocesses that directly write
 # to operating system level output
-def test_fasttree_num_threads(capfd):
+# The monkeypatch arg is a built-in pytest fixture used to set
+# OMP_NUM_THREADS for this test only (it is restored afterwards, so it
+# doesn't leak into later tests, e.g. iqtree's -nt AUTO)
+def test_fasttree_num_threads(capfd, monkeypatch):
     # Rather than providing an actual filepath, we just run a 'help' command
     # Ideally, we supply --help in this param, but not available in FastTree
     # So we are using -expert instead, so that FastTree doesn't fail
@@ -107,7 +110,7 @@ def test_fasttree_num_threads(capfd):
     # This test case ensures that when a user enters 'auto', the n_threads
     # var will still be set to the max available on their machine, even if
     # the OMP_NUM_THREADS env var has been set on their machine
-    os.environ['OMP_NUM_THREADS'] = '2560'
+    monkeypatch.setenv('OMP_NUM_THREADS', '2560')
     fasttree('-expert', n_threads=0)
     captured = capfd.readouterr()
     assert 'OpenMP (2560 threads)' not in captured.err
