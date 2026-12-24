@@ -10,6 +10,7 @@ import os
 import importlib.resources
 import shutil
 import unittest
+from unittest import mock
 import skbio
 import tempfile
 
@@ -19,7 +20,12 @@ from q2_types.feature_data import AlignedDNAFASTAFormat
 
 from q2_phylogeny import raxml, raxml_rapid_bootstrap
 from q2_phylogeny._raxml import (run_command, _build_rapid_bootstrap_command,
+                                 _IS_ARM, _RAXML_UNAVAILABLE_VERSIONS,
                                  _set_raxml_version)
+
+# TODO: raxml/bioconda PR xrefs (remove all todos when merged)
+# https://github.com/stamatak/standard-RAxML/pull/90
+# https://github.com/bioconda/bioconda-recipes/pull/73882
 
 
 class RaxmlTests(TestPluginBase):
@@ -82,6 +88,8 @@ class RaxmlTests(TestPluginBase):
                               'GCA_000686145_1', 'GCA_001950115_1',
                               'GCA_001971985_1', 'GCA_900007555_1']))
 
+    @mock.patch.dict('q2_phylogeny._raxml._RAXML_UNAVAILABLE_VERSIONS',
+                     clear=True)
     def test_set_raxml_version(self):
         obs_stand_1 = _set_raxml_version(raxml_version='Standard',
                                          n_threads=1)
@@ -96,6 +104,12 @@ class RaxmlTests(TestPluginBase):
         self.assertTrue('raxmlHPC-AVX2' in str(obs_avx2_1[0]))
         self.assertTrue(len(obs_avx2_1) == 1)
 
+    # TODO: remove guard when raxml/bioconda PRs are merged
+    # 'normal' handling (non-arm) for multi-threaded raxml
+    @mock.patch('q2_phylogeny._raxml._IS_ARM', False)
+    @mock.patch.dict('q2_phylogeny._raxml._RAXML_UNAVAILABLE_VERSIONS',
+                     clear=True)
+    def test_set_raxml_version_n_threads(self):
         obs_stand_4 = _set_raxml_version(raxml_version='Standard',
                                          n_threads=4)
         self.assertTrue('raxmlHPC-PTHREADS' in str(obs_stand_4[0]))
@@ -112,6 +126,36 @@ class RaxmlTests(TestPluginBase):
         self.assertTrue('4' in str(obs_avx2_4[1]))
         self.assertTrue(len(obs_avx2_4) == 2)
 
+    # test that multithreaded raxml on arm gets converted to single thread
+    # TODO: remove when raxml/bioconda PRs are merged
+    @mock.patch('q2_phylogeny._raxml._IS_ARM', True)
+    def test_set_raxml_version_n_threads_arm(self):
+        for n_threads in (0, 2, 4):
+            with self.assertRaisesRegex(ValueError, 'n_threads=1'):
+                _set_raxml_version(raxml_version='Standard',
+                                   n_threads=n_threads)
+
+        obs = _set_raxml_version(raxml_version='Standard', n_threads=1)
+        self.assertEqual(obs, ['raxmlHPC'])
+
+    # TODO: remove SSE3 when raxml/bioconda PRs are merged
+    @mock.patch.dict('q2_phylogeny._raxml._RAXML_UNAVAILABLE_VERSIONS',
+                     {'SSE3': 'SSE3 unavailable (%s)',
+                      'AVX2': 'AVX2 unavailable (%s)'}, clear=True)
+    def test_set_raxml_version_unavailable(self):
+        for version in ('SSE3', 'AVX2'):
+            for n_threads in (1, 2):
+                with self.assertRaisesRegex(ValueError,
+                                            '%s unavailable' % version):
+                    _set_raxml_version(raxml_version=version,
+                                       n_threads=n_threads)
+
+        obs = _set_raxml_version(raxml_version='Standard', n_threads=1)
+        self.assertEqual(obs, ['raxmlHPC'])
+
+    # TODO: remove guard when raxml/bioconda PRs are merged
+    @unittest.skipIf('SSE3' in _RAXML_UNAVAILABLE_VERSIONS,
+                     'raxmlHPC-SSE3 is not available on this platform.')
     def test_raxml_version(self):
         # Test that an output tree is made when invoking threads.
         input_fp = self.get_data_path('aligned-dna-sequences-3.fasta')
@@ -131,13 +175,15 @@ class RaxmlTests(TestPluginBase):
                               'GCA000473545', 'GCA000196255', 'GCA000686145',
                               'GCA001950115', 'GCA001971985', 'GCA900007555']))
 
+    # TODO: remove guard when raxml/bioconda PRs are merged
+    @unittest.skipIf(_IS_ARM,
+                     'Multithreaded RAxML is disabled on this platform.')
     def test_raxml_n_threads(self):
-        # Test that an output tree is made when invoking threads.
         input_fp = self.get_data_path('aligned-dna-sequences-3.fasta')
         input_sequences = AlignedDNAFASTAFormat(input_fp, mode='r')
 
         with redirected_stdio(stderr=os.devnull):
-            obs = raxml(input_sequences, n_threads=2)
+            obs = raxml(input_sequences, seed=1723, n_threads=2)
         obs_tree = skbio.TreeNode.read(str(obs), convert_underscores=False)
 
         # load the resulting tree and test that it has the right number of
@@ -149,6 +195,18 @@ class RaxmlTests(TestPluginBase):
                          set(['GCA001510755', 'GCA001045515', 'GCA000454205',
                               'GCA000473545', 'GCA000196255', 'GCA000686145',
                               'GCA001950115', 'GCA001971985', 'GCA900007555']))
+
+        # now test that the same tree is produced with multithreaded raxml
+        # as with the single-threaded run in `test_raxml_with_seed`
+        # (see `data/test.tre`)
+        obs_tl = list(obs_tree.tip_tip_distances().to_series())
+        obs_series = set(['%.4f' % e for e in obs_tl])
+
+        exp_tree = skbio.TreeNode.read(self.get_data_path('test.tre'))
+        exp_tl = list(exp_tree.tip_tip_distances().to_series())
+        exp_series = set(['%.4f' % e for e in exp_tl])
+
+        self.assertEqual(obs_series, exp_series)
 
     def test_raxml_with_seed(self):
         # Test tip-to-tip dists are identical to manually run RAxML output.
@@ -257,13 +315,18 @@ class RaxmlTests(TestPluginBase):
                               'GCA000473545', 'GCA000196255', 'GCA000686145',
                               'GCA001950115', 'GCA001971985', 'GCA900007555']))
 
+    # TODO: remove guard when raxml/bioconda PRs are merged
+    @unittest.skipIf(_IS_ARM,
+                     'Multithreaded RAxML is disabled on this platform.')
     def test_raxml_rapid_bootstrap_n_threads(self):
-        # Test that an output tree is made when invoking threads.
         input_fp = self.get_data_path('aligned-dna-sequences-3.fasta')
         input_sequences = AlignedDNAFASTAFormat(input_fp, mode='r')
 
         with redirected_stdio(stderr=os.devnull):
-            obs = raxml_rapid_bootstrap(input_sequences, n_threads=2)
+            obs = raxml_rapid_bootstrap(input_sequences, seed=1723,
+                                        rapid_bootstrap_seed=3871,
+                                        bootstrap_replicates=10,
+                                        n_threads=2)
         obs_tree = skbio.TreeNode.read(str(obs), convert_underscores=False)
 
         # load the resulting tree and test that it has the right number of
@@ -275,6 +338,19 @@ class RaxmlTests(TestPluginBase):
                          set(['GCA001510755', 'GCA001045515', 'GCA000454205',
                               'GCA000473545', 'GCA000196255', 'GCA000686145',
                               'GCA001950115', 'GCA001971985', 'GCA900007555']))
+
+        # now test that multithreaded rapid bootstrapping
+        # produces the same tree as the single-threaded run in
+        # `test_raxml_rapid_boostrap_with_seed` (see `data/test2.tre`)
+        obs_tl = list(obs_tree.tip_tip_distances().to_series())
+        obs_series = set(['%.4f' % e for e in obs_tl])
+
+        exp_tree = skbio.TreeNode.read(self.get_data_path('test2.tre'),
+                                       convert_underscores=True)
+        exp_tl = list(exp_tree.tip_tip_distances().to_series())
+        exp_series = set(['%.4f' % e for e in exp_tl])
+
+        self.assertEqual(obs_series, exp_series)
 
     def test_raxml_rapid_bootstrap_with_seed(self):
         # Test tip-to-tip dists are identical to manually run RAxML output.

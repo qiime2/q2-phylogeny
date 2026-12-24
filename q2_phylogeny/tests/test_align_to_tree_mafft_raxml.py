@@ -7,9 +7,12 @@
 # ----------------------------------------------------------------------------
 
 import unittest
+from unittest import mock
 
 from qiime2.plugin.testing import TestPluginBase
 from qiime2 import Artifact
+
+from q2_phylogeny._raxml import _set_raxml_version
 
 
 class AlignToTreeMafftRaxmlPipelineTest(TestPluginBase):
@@ -32,6 +35,20 @@ class AlignToTreeMafftRaxmlPipelineTest(TestPluginBase):
         self.assertEqual('FeatureData[AlignedSequence]', str(masked_seq.type)),
         self.assertEqual('Phylogeny[Unrooted]', str(unrooted_tree.type)),
         self.assertEqual('Phylogeny[Rooted]', str(rooted_tree.type))
+
+    # just testing that multiple threads set in the pipeline are converted
+    # to a single thread when raxml is called
+    # TODO: remove flag when raxml/bioconda PRs are merged
+    # https://github.com/stamatak/standard-RAxML/pull/90
+    # https://github.com/bioconda/bioconda-recipes/pull/73882
+    @mock.patch('q2_phylogeny._align_to_tree_mafft_raxml.'
+                '_IS_ARM', True)
+    def test_raxml_single_threaded_on_arm(self):
+        with mock.patch('q2_phylogeny._raxml._set_raxml_version',
+                        wraps=_set_raxml_version) as set_version:
+            self.align_to_tree_mafft_raxml(self.input_sequences, n_threads=2)
+        set_version.assert_called_once_with(raxml_version='Standard',
+                                            n_threads=1)
 
 
 if __name__ == '__main__':

@@ -17,9 +17,38 @@ from q2_types.distance_matrix import DistanceMatrix
 
 import q2_phylogeny
 import q2_phylogeny._examples as ex
+from q2_phylogeny._raxml import _IS_ARM, _RAXML_THREADS_NOTE
 
 _RAXML_MODEL_OPT = ['GTRGAMMA', 'GTRGAMMAI', 'GTRCAT', 'GTRCATI']
 _RAXML_VERSION_OPT = ['Standard', 'SSE3', 'AVX2']
+
+_RAXML_N_THREADS_DESCRIPTION = ('The number of threads to use for '
+                                'multithreaded processing. Using more than '
+                                'one thread will enable the PTHREADS version '
+                                'of RAxML.')
+_PIPELINE_RAXML_N_THREADS_DESCRIPTION = (
+    'The number of threads. (Use `all` to automatically use all available '
+    'cores. This value is used when aligning the sequences and creating the '
+    'tree with iqtree.')
+_RAXML_VERSION_DESCRIPTION = ('Select a specific CPU optimization of RAxML '
+                              'to use. The SSE3 versions will run '
+                              'approximately 40% faster than the standard '
+                              'version. The AVX2 version will run 10-30% '
+                              'faster than the SSE3 version.')
+# TODO: remove flag when raxml/bioconda PRs are merged
+# https://github.com/stamatak/standard-RAxML/pull/90
+# https://github.com/bioconda/bioconda-recipes/pull/73882
+if _IS_ARM:
+    _RAXML_N_THREADS_DESCRIPTION += ' ' + _RAXML_THREADS_NOTE
+    _PIPELINE_RAXML_N_THREADS_DESCRIPTION += (
+        ' NOTE: On this platform, this value is only used for the MAFFT '
+        'alignment; RAxML always runs single-threaded, because multithreaded '
+        'RAxML can produce incorrect trees here.')
+    _RAXML_VERSION_DESCRIPTION += (
+        ' NOTE: On this platform, only the Standard version is currently '
+        'available. AVX2 requires an x86 processor, and SSE3 is not yet '
+        'available. See: '
+        'https://github.com/bioconda/bioconda-recipes/pull/73882')
 _IQTREE_DNA_MODELS = ['JC', 'JC+I', 'JC+G', 'JC+I+G', 'JC+R2', 'JC+R3',
                       'JC+R4', 'JC+R5', 'JC+R6', 'JC+R7', 'JC+R8', 'JC+R9',
                       'JC+R10', 'F81', 'F81+I', 'F81+G', 'F81+I+G', 'F81+R2',
@@ -144,14 +173,8 @@ plugin.methods.register_function(
         'n_searches': ('The number of independent maximum likelihood '
                        'searches to perform. The single best scoring '
                        'tree is returned.'),
-        'n_threads': ('The number of threads to use for multithreaded '
-                      'processing. Using more than one thread '
-                      'will enable the PTHREADS version of RAxML.'),
-        'raxml_version': ('Select a specific CPU optimization of RAxML to '
-                          'use. The SSE3 versions will run approximately 40% '
-                          'faster than the standard version. The AVX2 '
-                          'version will run 10-30% faster than the '
-                          'SSE3 version.'),
+        'n_threads': _RAXML_N_THREADS_DESCRIPTION,
+        'raxml_version': _RAXML_VERSION_DESCRIPTION,
         'substitution_model': ('Model of Nucleotide Substitution.'),
         'seed': ('Random number seed for the parsimony starting tree. '
                  'This allows you to reproduce tree results. '
@@ -180,14 +203,8 @@ plugin.methods.register_function(
                       'reconstruction.'),
     },
     parameter_descriptions={
-        'n_threads': ('The number of threads to use for multithreaded '
-                      'processing. Using more than one thread '
-                      'will enable the PTHREADS version of RAxML.'),
-        'raxml_version': ('Select a specific CPU optimization of RAxML to '
-                          'use. The SSE3 versions will run approximately 40% '
-                          'faster than the standard version. The AVX2 '
-                          'version will run 10-30% faster than the '
-                          'SSE3 version.'),
+        'n_threads': _RAXML_N_THREADS_DESCRIPTION,
+        'raxml_version': _RAXML_VERSION_DESCRIPTION,
         'substitution_model': ('Model of Nucleotide Substitution'),
         'seed': ('Random number seed for the parsimony starting tree. '
                  'This allows you to reproduce tree results. '
@@ -694,9 +711,7 @@ plugin.pipelines.register_function(
                      'iqtree based rooted phylogenetic tree.'
     },
     parameter_descriptions={
-        'n_threads': 'The number of threads. (Use `all` to automatically use '
-                     'all available cores. This value is used when aligning '
-                     'the sequences and creating the tree with iqtree.',
+        'n_threads': _PIPELINE_RAXML_N_THREADS_DESCRIPTION,
         'mask_max_gap_frequency': 'The maximum relative frequency of gap '
                                   'characters in a column for the column '
                                   'to be retained. This relative frequency '
@@ -730,11 +745,7 @@ plugin.pipelines.register_function(
         'seed':  'Random number seed for the parsimony starting tree. '
                  'This allows you to reproduce tree results. '
                  'If not supplied then one will be randomly chosen.',
-        'raxml_version': ('Select a specific CPU optimization of RAxML to '
-                          'use. The SSE3 versions will run approximately 40% '
-                          'faster than the standard version. The AVX2 '
-                          'version will run 10-30% faster than the '
-                          'SSE3 version.'),
+        'raxml_version': _RAXML_VERSION_DESCRIPTION,
         'substitution_model': ('Model of Nucleotide Substitution.'),
     },
     output_descriptions={
