@@ -43,7 +43,7 @@ class AlignToTreeMafftRaxmlPipelineTest(TestPluginBase):
     # https://github.com/bioconda/bioconda-recipes/pull/73882
     @mock.patch('q2_phylogeny._align_to_tree_mafft_raxml.'
                 '_IS_ARM', True)
-    def test_raxml_single_threaded_when_unsafe(self):
+    def test_raxml_single_threaded_on_arm(self):
         with mock.patch('q2_phylogeny._raxml._set_raxml_version',
                         wraps=_set_raxml_version) as set_version:
             self.align_to_tree_mafft_raxml(self.input_sequences, n_threads=2)
